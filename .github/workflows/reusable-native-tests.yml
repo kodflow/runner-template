@@ -36,11 +36,13 @@ on:
         type: string
       legs:
         description: >-
-          JSON array of legs: {leg, runner, artifact, dir, specs}. `artifact`
-          is the private run's artifact holding the binaries, `dir` the
-          directory inside it, `specs` the space-separated
+          JSON array of legs: {leg, runner, artifact, dir, specs, go?}.
+          `artifact` is the private run's artifact holding the binaries, `dir`
+          the directory inside it, `specs` the space-separated
           `<binary>[:<-test.run regexp>]` list scripts/run-test-binaries.sh
-          takes.
+          takes. `go` is optional: a Go version as a string (`1.27` or
+          `1.27.5`) to put on the leg's PATH, for tests that run the go
+          command.
         required: true
         type: string
       report_prefix:
@@ -122,13 +124,15 @@ jobs:
           set -euo pipefail
           jq -e '
             type == "array" and length > 0 and all(.[];
-              (keys | sort) == ["artifact","dir","leg","runner","specs"]
+              ((keys - ["go"]) | sort) == ["artifact","dir","leg","runner","specs"]
+              and ((has("go") | not)
+                or (.go | type == "string" and test("^[0-9]+\\.[0-9]+(\\.[0-9]+)?\\z")))
               and (.leg | test("^[a-z0-9-]{1,40}$"))
               and (.runner | test("^(macos|windows|ubuntu)-[a-z0-9.-]{1,40}$"))
               and (.artifact | test("^[A-Za-z0-9_.-]{1,100}$"))
               and (.dir | test("^[A-Za-z0-9_.-]{1,100}$"))
               and (.specs | test("^[A-Za-z0-9_.:^$|()\\[\\]*+? -]{1,400}$")))
-          ' <<<"$LEGS" >/dev/null || { echo "::error::legs must be an array of {leg, runner, artifact, dir, specs} on hosted runners"; exit 1; }
+          ' <<<"$LEGS" >/dev/null || { echo "::error::legs must be an array of {leg, runner, artifact, dir, specs} on hosted runners, plus an optional go version string such as 1.27"; exit 1; }
           echo "legs=$(jq -c . <<<"$LEGS")" >> "$GITHUB_OUTPUT"
 
   test:
@@ -159,6 +163,15 @@ jobs:
           repository: kodflow/runner-template
           ref: ${{ inputs.ref }}
           persist-credentials: false
+
+      # Only for a leg that asks: the macOS images keep Go in their tool
+      # cache, not on the PATH.
+      - name: Set up Go
+        if: matrix.go != ''
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ matrix.go }}
+          cache: false
 
       # A kodflow-ci App installation token, minted here (the only place the
       # App's key can be read): one repository, the permissions this job uses,

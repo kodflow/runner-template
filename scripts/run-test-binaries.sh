@@ -2,7 +2,8 @@
 # run-test-binaries.sh <binary dir> <report dir> <spec>...
 #
 # Executes Go test binaries compiled elsewhere (`go test -c`). A spec is
-# `<binary>` or `<binary>:<-test.run regexp>`.
+# `<binary>` or `<binary>:<-test.run regexp>`. A filtered spec also gets
+# -test.v, so its report names the tests run; an unfiltered one never lists them.
 #
 # Each binary runs from an empty scratch directory, not from the package
 # directory `go test` would use: no source tree exists on this runner, and
@@ -34,7 +35,7 @@ for spec in "$@"; do
 
   work=$(mktemp -d)
   args=(-test.count=1 -test.timeout=10m)
-  [ -n "$run" ] && args+=("-test.run=$run")
+  [ -n "$run" ] && args+=("-test.run=$run" -test.v)
 
   start=$SECONDS
   if (cd "$work" && "$path" "${args[@]}") >"$report" 2>&1; then
