@@ -32,7 +32,8 @@ the owner's; `github.*` is the caller's. Nothing of an owner is stored here.
 `reusable-native-tests.yml` is the generic lane: the stub names the private
 repository and the legs (runner, artifact, binaries), so any private
 repository's tests or end-to-end binaries that need a native kernel run there
-without a new workflow here.
+without a new workflow here. A leg may carry a `go` version (`"1.27"`) to
+put Go on its PATH, for a test that runs the go command.
 
 **The pin.** A stub calls a full commit SHA, never a branch, and passes the
 same SHA as the `ref` input: `uses:` takes no expression, and the jobs read
@@ -142,8 +143,10 @@ which the caller reads. Workflows start from `permissions: {}` (or
   [`scripts/quiet.sh`](scripts/quiet.sh), which prints the step and its
   verdict only. Reproduce a red build from the private repository;
 - no test output in the log: [`scripts/run-test-binaries.sh`](scripts/run-test-binaries.sh)
-  prints ok/FAIL per binary and writes the output to the report artifact; the
-  illumos/Solaris guests print their `=== ` stage lines only;
+  prints ok/FAIL per binary and writes the output to the report artifact
+  (with `-test.v` only for a filtered spec, so a full test list is never
+  written there); the illumos/Solaris guests print their `=== ` stage lines
+  only;
 - no `set -x`, no listing of the private tree;
 - `setup-go` and `setup-node` run with caching **off**: a cache saved by a
   `main` run is readable by any `pull_request` run of a public repository,

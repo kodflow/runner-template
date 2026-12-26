@@ -95,6 +95,16 @@ class RunTestBinaries(unittest.TestCase):
         self.assertIn("-test.run=Windows", self.report("s.test"))
         self.assertIn("-test.count=1", self.report("s.test"))
 
+    def test_only_a_filtered_spec_names_its_tests(self):
+        # -test.v prints every test name, and the report sits in a public
+        # artifact: only the tests a filter asked for may be listed there.
+        fake_test_binary(os.path.join(self.bins, "all.test"), "exit 0")
+        fake_test_binary(os.path.join(self.bins, "one.test"), "exit 0")
+        r = run("run-test-binaries.sh", self.bins, self.reports, "all.test", "one.test:Windows")
+        self.assertEqual(r.returncode, 0, r.stdout)
+        self.assertIn("-test.v", self.report("one.test").splitlines()[0].split())
+        self.assertEqual(self.report("all.test").splitlines()[0], "args: -test.count=1 -test.timeout=10m")
+
     def test_missing_binary_fails(self):
         r = run("run-test-binaries.sh", self.bins, self.reports, "nope.test")
         self.assertEqual(r.returncode, 1)

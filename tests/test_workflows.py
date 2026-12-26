@@ -4,8 +4,12 @@ checked on the workflow files rather than trusted to review.
 Run: python3 -m unittest discover -s tests
 """
 
+import json
 import os
 import re
+import subprocess
+import tempfile
+import textwrap
 import unittest
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir)
@@ -249,6 +253,52 @@ class AppKeyStaysInTheEnvironment(unittest.TestCase):
         for why, job in refused.items():
             with self.subTest(why):
                 self.assertNotEqual(secret_refs(key_outside_stub_pass(job), "CI_APP_PRIVATE_KEY"), [], why)
+
+
+class NativeLegs(unittest.TestCase):
+    """The admit job's "Check the legs" script, run as the workflow holds it."""
+
+    LEG = {"leg": "macos", "runner": "macos-15", "artifact": "bin", "dir": "d", "specs": "a.test"}
+
+    def check(self, leg):
+        with open(os.path.join(WORKFLOWS, REUSABLE_PREFIX + "native-tests.yml"), encoding="utf-8") as fh:
+            text = fh.read()
+        step = re.search(r"^      - name: Check the legs\n(?:        .*\n)*?        run: \|\n((?:          .*\n)+)", text, re.M)
+        self.assertIsNotNone(step, "no Check the legs script found")
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(os.environ, LEGS=json.dumps([leg]), GITHUB_OUTPUT=os.path.join(tmp, "out"))
+            return subprocess.run(
+                ["bash", "-c", textwrap.dedent(step.group(1))],
+                capture_output=True, text=True, env=env, check=False,
+            )
+
+    def test_accepted(self):
+        for name, leg in {
+            "without go": self.LEG,
+            "minor": dict(self.LEG, go="1.27"),
+            "patch": dict(self.LEG, go="1.27.5"),
+        }.items():
+            with self.subTest(name):
+                r = self.check(leg)
+                self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
+    def test_refused(self):
+        cases = {
+            "number": dict(self.LEG, go=1.27),
+            "latest": dict(self.LEG, go="latest"),
+            "empty": dict(self.LEG, go=""),
+            "null": dict(self.LEG, go=None),
+            "major only": dict(self.LEG, go="1"),
+            "trailing newline": dict(self.LEG, go="1.27\n"),
+            "unknown key": dict(self.LEG, extra="x"),
+            "missing key": {k: v for k, v in self.LEG.items() if k != "specs"},
+            "go in place of a key": dict({k: v for k, v in self.LEG.items() if k != "specs"}, go="1.27"),
+        }
+        for name, leg in cases.items():
+            with self.subTest(name):
+                r = self.check(leg)
+                self.assertNotEqual(r.returncode, 0, name)
+                self.assertIn("::error::legs must be", r.stdout, name)
 
 
 class Hygiene(unittest.TestCase):
