@@ -16,10 +16,12 @@ ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), os.pardir)
 WORKFLOWS = os.path.join(ROOT, ".github", "workflows")
 SCRIPTS = os.path.join(ROOT, "scripts")
 
-# The fleet's merge gate: the central stub as-is, the one workflow allowed to
-# run on pull_request, and to use an unpinned action (kodflow/post-commit@main,
-# on purpose: see its header).
+# The fleet's merge gate: the central stub as-is, the one workflow allowed to use
+# an unpinned action (kodflow/post-commit@main, on purpose: see its header).
 GATE = "post-commit.yml"
+# The two lanes, pull requests to develop and promotions to main: with the gate,
+# the only ones allowed to run on pull_request, which a fork can open.
+LANES = ("quick.yml", "ci.yml")
 APP_TOKEN_PIN = "actions/create-github-app-token@bcd2ba49218906704ab6c1aa796996da409d3eb1"
 # Each token names its repository literally, or takes it from the stub (an
 # input the stub sets, split by a credential-free admit job), or is the
@@ -64,9 +66,9 @@ def on_block(text):
 
 
 class Triggers(unittest.TestCase):
-    def test_no_pull_request_trigger_outside_the_gate(self):
+    def test_no_pull_request_trigger_outside_the_gate_and_the_lanes(self):
         for name, text in workflows():
-            if name == GATE:
+            if name == GATE or name in LANES:
                 continue
             triggers = on_block(text)
             self.assertTrue(triggers, f"{name}: no on: block found")
@@ -76,6 +78,25 @@ class Triggers(unittest.TestCase):
             # The inline forms (`on: pull_request`, `on: [push, pull_request]`)
             # would escape the block check above: only the block form passes.
             self.assertNotRegex(code(text), r"(?m)^on:[ \t]*[^\s#]", name)
+
+    def test_the_lanes_hold_nothing(self):
+        # A stranger's pull request starts them: no secret, no environment, a
+        # read-only token, and guard.yml as the only workflow they call.
+        texts = dict(workflows())
+        for name in LANES:
+            body = code(texts[name])
+            self.assertEqual(set(re.findall(r"^  ([a-z_]+):", on_block(texts[name]), re.M)), {"pull_request"}, name)
+            self.assertEqual(re.findall(r"uses: (\S+)", body), ["./.github/workflows/guard.yml"], name)
+        for name in (*LANES, "guard.yml"):
+            body = code(texts[name])
+            self.assertNotRegex(body, r"\bsecrets\b|\benvironment:", name)
+            self.assertEqual(re.findall(r"(?m)^ *permissions:.*\n(?: +\S.*\n)?", body), ["permissions:\n  contents: read\n"], name)
+
+    def test_no_sweep_deletes_a_run_a_promotion_reads(self):
+        # promote.sh reads the quick run of the last pull request of develop.
+        swept = re.search(r"(?m)^      workflows: (.+)$", code(dict(workflows())["sweep.yml"]))
+        self.assertIsNotNone(swept)
+        self.assertEqual(set(swept.group(1).split()) & {*LANES, GATE}, set())
 
     def test_companions_are_dispatch_only(self):
         # kodflow's stubs, as enforce writes them: repository_dispatch alone.
@@ -306,6 +327,8 @@ class Hygiene(unittest.TestCase):
         for name, text in workflows():
             for ref in re.findall(r"uses: (\S+)", code(text)):
                 if name == GATE and ref == "kodflow/post-commit@main":
+                    continue
+                if name in LANES and ref == "./.github/workflows/guard.yml":
                     continue
                 self.assertRegex(ref, r"@[0-9a-f]{40}$", f"{name}: {ref}")
 
