@@ -65,6 +65,11 @@ def on_block(text):
     return m.group(1) if m else ""
 
 
+def permissions(text):
+    """Every permissions block of a workflow, whole, its jobs' included."""
+    return [m.group(0).strip() for m in re.finditer(r"(?m)^( *)permissions:.*\n(?:[ \t]*\n|\1 +\S.*\n)*", code(text) + "\n")]
+
+
 class Triggers(unittest.TestCase):
     def test_no_pull_request_trigger_outside_the_gate_and_the_lanes(self):
         for name, text in workflows():
@@ -90,7 +95,15 @@ class Triggers(unittest.TestCase):
         for name in (*LANES, "guard.yml"):
             body = code(texts[name])
             self.assertNotRegex(body, r"\bsecrets\b|\benvironment:", name)
-            self.assertEqual(re.findall(r"(?m)^ *permissions:.*\n(?: +\S.*\n)?", body), ["permissions:\n  contents: read\n"], name)
+            self.assertEqual(permissions(body), ["permissions:\n  contents: read"], name)
+
+    def test_every_permission_is_read(self):
+        read = "permissions:\n  contents: read\n"
+        self.assertEqual(permissions(read + "\njobs:\n"), [read.strip()])
+        for more in ("  actions: write\n", "\n  actions: write\n", "jobs:\n  a:\n    permissions:\n      actions: write\n",
+                     "jobs:\n  a:\n    permissions: write-all\n"):
+            with self.subTest(more):
+                self.assertNotEqual(permissions(read + more), [read.strip()])
 
     def test_no_sweep_deletes_a_run_a_promotion_reads(self):
         # promote.sh reads the quick run of the last pull request of develop.
