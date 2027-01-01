@@ -46,7 +46,7 @@ reaches an owner only when its stubs move to the new commit.
 keeps the merge gate on every repository of the four owners with one
 kodflow-ci App token per owner, compares each `<owner>/runner-template`'s
 files with them every night and opens a sync pull request on drift. A new
-commit here goes out with `scripts/bump-runner-template.sh <sha>` there.
+commit of `main` goes out with `scripts/bump-runner-template.sh <sha>` there.
 
 **What a stub cannot carry.** `environment:` is not allowed on a job that
 `uses:` a workflow, so every job that reads the key names
@@ -66,9 +66,27 @@ This repository is also kodflow's runner-template: `darwin-build.yml`,
 `ktn-native-tests.yml`, `selftest.yml` and `sweep.yml` here are kodflow's
 stubs, written and kept in sync by `enforce` like every other owner's.
 [`guard.yml`](.github/workflows/guard.yml)
-(actionlint, shellcheck, `tests/`) and
+(actionlint, shellcheck, `tests/`), the two lanes that call it and
 [`post-commit.yml`](.github/workflows/post-commit.yml) (the fleet's merge
 gate) are this repository's own.
+
+## How a change reaches the owners
+
+A pull request goes to `develop`, where
+[`quick.yml`](.github/workflows/quick.yml) runs the guard once it is marked ready.
+`main` moves by a promotion the owner orders, which
+[`ci.yml`](.github/workflows/ci.yml) checks
+([kodflow/post-commit, flow/README.md](https://github.com/kodflow/post-commit/blob/main/flow/README.md)).
+Neither can run a lane: a dispatch takes what `main` holds, and the
+`private-source` environment admits `main` only.
+
+1. The change is promoted to `main` here. No owner has it yet: their stubs pin an
+   older commit.
+2. `scripts/bump-runner-template.sh` in kodflow/post-commit moves the pin, to a
+   commit of `main` only.
+3. `enforce` opens a sync on each `<owner>/runner-template`, this one included, on
+   its `develop`. The stub the callers dispatch moves at that repository's next
+   promotion.
 
 ## The round trip
 
@@ -174,7 +192,7 @@ An installation token lives one hour: the caller mints a fresh one for each
 phase (dispatch, wait, download, delete) rather than stretching one across a
 queued macOS run.
 
-`tests/test_workflows.py` (run by `guard.yml` on every push) fails if the key
+`tests/test_workflows.py` (run by `guard.yml`, on every pull request and promotion) fails if the key
 is read outside the environment, if a token loses its single repository or
 asks for anything but `read`, if a personal-token secret comes back, if a
 workflow gains a `pull_request` trigger, if a reusable workflow takes another

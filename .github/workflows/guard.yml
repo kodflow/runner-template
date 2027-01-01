@@ -1,17 +1,18 @@
-# guard — the repository's own rules, checked on every push.
+# guard — the repository's own rules, called by quick.yml on a pull request to
+# develop and by ci.yml on a promotion. By hand, on any branch:
+# gh workflow run guard.yml --ref <branch>.
 #
 # actionlint, shellcheck on scripts/, and tests/test_workflows.py: no
-# pull_request trigger outside the merge gate, the App key read only in the
+# pull_request trigger outside the merge gate and the two lanes, the App key read only in the
 # private-source environment, read-only tokens scoped to one repository,
 # pinned actions, one-day artifacts, no xtrace; tests/test_scripts.py runs
 # the scripts that decide what reaches a public log.
 #
-# On push, not pull_request: a push needs write access to this repository,
-# and this job holds nothing but a read-only GITHUB_TOKEN anyway.
+# It holds nothing but a read-only GITHUB_TOKEN.
 name: guard
 
 on:
-  push:
+  workflow_call:
   workflow_dispatch:
 
 permissions:
